@@ -113,6 +113,16 @@ results = tool.search(
 )
 ```
 
+### User Location
+
+`search`, `broad_search`, `search_premier` and `image_search` take `city`, `region`, `country` (a two-letter ISO 3166-1 alpha-2 code or a country name) and `timezone` (an IANA time zone): the user's approximate location, which the model can pass. They are sent as `user_location` with `type` set to `"approximate"` (inside `search_options` for Broad Search); blank values are left out, and with none set nothing is sent. The API checks the values, and a 400 naming the field is returned to the model.
+
+```python
+results = tool.search("weather this weekend", city="San Francisco", region="California", country="US")
+```
+
+There is no developer option for it. To tell the model where the user is, put it in the system prompt, for example "The user is in San Francisco, California, US.", and the model passes it on questions where the location matters.
+
 ### Result Type
 
 `search`, `search_and_retrieve_documents` and `search_and_retrieve_highlights` take one developer option, set through the keyword-only constructor argument `search_options`: `result_type`. It determines how results are returned. `"standard"` returns results as your options specify; `"dynamic"` returns only relevant results, up to `count`, and adjusts highlight length per result. The model never sees or sets it.
@@ -203,7 +213,7 @@ if grouped:
 
 | Option | Values | Default (when left out) |
 |---|---|---|
-| `image_search_options["count"]` | 1-10 | not sent; the API returns 5 |
+| `image_search_options["count"]` | 1-30 | not sent; the API returns 5 |
 | `image_search_options["safesearch"]` | `"off"` or `"strict"` | not sent; the API uses `strict` |
 | `design_search_options["images"]` | `enable`, `count` (1-100), `design_facts`, `snippet` (`enable`, `max_tokens` 100-100000); not `group_id`, which the model sets | not sent; the API returns 5 images with `design_facts`, and a `snippet` (up to 5000 tokens) for each image that has reusable code |
 | `design_search_options["web_search"]` | `enable`, `count` (1-100), `highlight`, `full_content` (only `enable` and `max_tokens`), `include_domains`, `exclude_domains`, `language`, `time_basis`, `time_range`, `start_time`, `end_time` (RFC 3339) | not sent; the API returns 5 web results with highlights |
@@ -234,19 +244,19 @@ tool.place_search("coffee shops", latitude=35.6812, longitude=139.7671, radius=1
 
 | Function | Arguments the model can set | Developer options (`<function>_options`) |
 |---|---|---|
-| `broad_search` | `query`, `include_domains`, `exclude_domains`, `time_range`, `language` | `count`, `result_type`, `highlight`, `full_content`, `max_queries`, `timeout` |
+| `broad_search` | `query`, `include_domains`, `exclude_domains`, `time_range`, `language`, `city`, `region`, `country`, `timezone` | `count`, `result_type`, `highlight`, `full_content`, `max_queries`, `timeout` |
 | `news_search` | `query`, `include_domains`, `exclude_domains`, `time_range`, `language` | `count`, `highlight`, `full_content`, `subjects`, `timeout` |
 | `business_search` | `query`, `include_domains`, `exclude_domains`, `time_range`, `language` | `count`, `highlight`, `full_content`, `entities`, `timeout` |
 | `pulse_search` | `query` | `count`, `highlight`, `full_content`, `mode`, `timeout` |
 | `place_search` | `query`, `latitude`, `longitude`, `radius`, `city`, `region`, `country`, `timezone` | `places`, `web_search`, `timeout` |
-| `search_premier` | `query`, `include_domains`, `exclude_domains` | `count`, `result_type`, `highlight`, `full_content`, `include_text`, `exclude_text`, `language`, `time_basis`, `time_range`, `start_time`, `end_time`, `format`, `safesearch`, `include_images`, `timeout` |
+| `search_premier` | `query`, `include_domains`, `exclude_domains`, `city`, `region`, `country`, `timezone` | `count`, `result_type`, `highlight`, `full_content`, `include_text`, `exclude_text`, `language`, `time_basis`, `time_range`, `start_time`, `end_time`, `format`, `safesearch`, `include_images`, `timeout` |
 | `extract` | `urls`, `query` | `max_urls`, `mode`, `format`, `max_age_seconds`, `url_timeout`, `include_images`, `include_videos`, `include_audio`, `include_links`, `timeout` (see [Extract](#extract)) |
-| `image_search` | `query` or `image_url` (exactly one), `include_domains`, `exclude_domains` | `count`, `safesearch`, `timeout` (see [Image Search and Design Search](#image-search-and-design-search)) |
+| `image_search` | `query` or `image_url` (exactly one), `include_domains`, `exclude_domains`, `city`, `region`, `country`, `timezone` | `count`, `safesearch`, `timeout` (see [Image Search and Design Search](#image-search-and-design-search)) |
 | `design_search` | `query`, `group_id` | `images`, `web_search`, `timeout` |
 
 - Options you leave out are not sent, so the API defaults apply. Values are passed to the [`octen`](https://pypi.org/project/octen/) SDK as-is (`dict`s or the SDK's option models). They are checked when the spec is built: a key that is not listed for a function, or a value the SDK would reject (for example `count=1000`), raises `ValueError`. `timeout` in an options dict overrides the spec-level `timeout` for that function.
 - `time_range` is one of `day`, `week`, `month`, `year` (or `d`, `w`, `m`, `y`). `language` is a list of ISO 639-1 codes.
-- `place_search` needs `latitude` and `longitude` together, and `radius` only with both. `city`, `region`, `country` and `timezone` are sent as an approximate `user_location`, for when coordinates are unknown.
+- `place_search` needs `latitude` and `longitude` together, and `radius` only with both. `city`, `region`, `country` and `timezone` are sent as the user's approximate location, as described under [User Location](#user-location); without coordinates no distance is returned.
 
 **Return value.** `{"data": ..., "request_id": "...", "warning": "..."}`. `data` is the API response data as returned, including endpoint-specific parts such as `subjects`, `entities`, `places` and `queries`. `warning` is present only when the API sent one, for example `places_unavailable` from `place_search`.
 
