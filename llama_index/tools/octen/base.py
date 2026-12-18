@@ -440,6 +440,14 @@ def _image_rejected(exc: Exception) -> bool:
     return isinstance(exc, OctenAPIError) and exc.status_code in (413, 415)
 
 
+# The API's user_location 400s: a fixed template that never echoes the value. The character
+# set keeps any URL out, so these can reach the model on an image URL call.
+_LOCATION_ERROR = re.compile(
+    r"(?:Invalid params\. )?Param user_location\.(?:type|city|region|country|timezone) "
+    r"must be [A-Za-z0-9 ,.-]+"
+)
+
+
 def _image_url_error(exc: Exception, rejected: bool, message: Optional[str]) -> str:
     """A fixed message for an image-URL call: upstream text may echo the (signed) URL."""
     status = getattr(exc, "status_code", None)
@@ -447,6 +455,9 @@ def _image_url_error(exc: Exception, rejected: bool, message: Optional[str]) -> 
     what = f"HTTP {status}" if status else type(exc).__name__
     if request_id:
         what += f", request_id {request_id}"
+    upstream = getattr(exc, "message", None)
+    if isinstance(upstream, str) and _LOCATION_ERROR.fullmatch(upstream):
+        return f"Image Search by image URL failed ({what}). {upstream}"
     if rejected:
         return f"Image Search rejected the image ({what}). {_IMAGE_REJECTED}"
     text = f"{_image_url_failure(what)}."
