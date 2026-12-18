@@ -1,5 +1,6 @@
 """Unit tests for the search_premier, broad, news, business, pulse and place functions."""
 
+import importlib.metadata
 import inspect
 import logging
 from typing import Any, Dict
@@ -93,8 +94,9 @@ def test_spec_functions_list() -> None:
 def test_tool_list_schemas() -> None:
     tools = {t.metadata.name: t for t in _spec().to_tool_list()}
     filtered = {"query", "include_domains", "exclude_domains", "time_range", "language"}
+    location = {"city", "region", "country", "timezone"}
     expected = {
-        "broad_search": filtered,
+        "broad_search": filtered | location,
         "news_search": filtered,
         "business_search": filtered,
         "pulse_search": {"query"},
@@ -102,7 +104,7 @@ def test_tool_list_schemas() -> None:
             "query", "latitude", "longitude", "radius",
             "city", "region", "country", "timezone",
         },
-        "search_premier": {"query", "include_domains", "exclude_domains"},
+        "search_premier": {"query", "include_domains", "exclude_domains"} | location,
     }
     for name, fields in expected.items():
         schema = tools[name].metadata.fn_schema
@@ -406,7 +408,7 @@ def test_names_match_real_sdk_signatures() -> None:
         "place_search": PlaceSearchResource.search,
         "search_premier": SearchResource.search_premier,
     }
-    # place_search assembles user_location from its flat location args.
+    # These functions assemble user_location from their flat location args.
     renamed = {"city": "user_location", "region": "user_location",
                "country": "user_location", "timezone": "user_location"}
     assert set(sdk) == set(NEW_FUNCTIONS)
@@ -569,10 +571,12 @@ def test_options_deep_copied_at_construction(octen_cls: MagicMock) -> None:
     ("args", "field"),
     [({"city": False}, "city"), ({"country": 0}, "country"), ({"timezone": []}, "timezone")],
 )
-def test_place_non_string_location_returns_error_dict_without_call(
-    octen_cls: MagicMock, args: Dict[str, Any], field: str
+@pytest.mark.parametrize("function", ["place_search", "broad_search", "search_premier",
+                                      "image_search"])
+def test_non_string_location_returns_error_dict_without_call(
+    octen_cls: MagicMock, function: str, args: Dict[str, Any], field: str
 ) -> None:
-    result = _spec().place_search("ramen", **args)
+    result = getattr(_spec(), function)("ramen", **args)
     assert set(result) == {"error"}
     assert field in result["error"]
     octen_cls.assert_not_called()
@@ -878,3 +882,36 @@ def test_common_options_do_not_carry_result_type() -> None:
     from llama_index.tools.octen.base import _COMMON_OPTIONS
 
     assert "result_type" not in _COMMON_OPTIONS
+
+
+_CORE_VERSION = tuple(
+    int(part) for part in importlib.metadata.version("llama-index-core").split(".")[:2]
+)
+
+# Flat wording for the location args, composed from the SDK's object and field wording.
+LOCATION_WORDING = {
+    "city": "The user's approximate location: free text city name.",
+    "region": "The user's approximate location: free text region, such as a state or province.",
+    "country": "The user's approximate location: a two-letter ISO 3166-1 alpha-2 country "
+    "code, or a country name.",
+    "timezone": "The user's approximate location: an IANA time zone.",
+}
+
+
+@pytest.mark.parametrize("name", ["broad_search", "search_premier", "place_search",
+                                  "image_search"])
+def test_location_args_use_the_shared_wording(name: str) -> None:
+    tools = {t.metadata.name: t for t in _spec().to_tool_list()}
+    properties = tools[name].metadata.fn_schema.model_json_schema()["properties"]
+    for field, wording in LOCATION_WORDING.items():
+        assert properties[field]["description"] == wording, (name, field)
+
+
+@pytest.mark.skipif(
+    _CORE_VERSION < (0, 14), reason="llama-index-core 0.13 sends only the first paragraph"
+)
+def test_search_docstring_lists_location_args() -> None:
+    tools = {t.metadata.name: t for t in _spec().to_tool_list()}
+    description = tools["search"].metadata.description
+    for field, wording in LOCATION_WORDING.items():
+        assert f"{field}: {wording}" in description, field

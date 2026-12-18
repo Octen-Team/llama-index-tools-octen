@@ -80,7 +80,10 @@ def test_tool_count_and_names() -> None:
 def test_schemas() -> None:
     tools = _tools()
     expected = {
-        "image_search": ["query", "image_url", "include_domains", "exclude_domains"],
+        "image_search": [
+            "query", "image_url", "include_domains", "exclude_domains",
+            "city", "region", "country", "timezone",
+        ],
         "design_search": ["query", "group_id"],
     }
     for name, fields in expected.items():
@@ -1319,7 +1322,12 @@ def test_names_match_real_sdk_signatures() -> None:
 
     image = set(inspect.signature(ImageSearchResource.search).parameters)
     design = set(inspect.signature(DesignSearchResource.search).parameters)
-    model_image = set(inspect.signature(OctenToolSpec.image_search).parameters) - {"self"}
+    # image_search assembles user_location from its flat location args.
+    renamed = {"city": "user_location", "region": "user_location",
+               "country": "user_location", "timezone": "user_location"}
+    model_image = {
+        renamed.get(a, a) for a in inspect.signature(OctenToolSpec.image_search).parameters
+    } - {"self"}
     assert _ALLOWED_OPTIONS["image_search_options"] | model_image <= image
     # group_id travels inside images.
     assert _ALLOWED_OPTIONS["design_search_options"] | {"query"} <= design

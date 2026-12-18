@@ -36,6 +36,26 @@ _LANGUAGE_DESC = (
 )
 
 
+# Flat location args, worded as the SDKs' user_location object plus each field.
+_CITY_DESC = "The user's approximate location: free text city name."
+_REGION_DESC = "The user's approximate location: free text region, such as a state or province."
+_COUNTRY_DESC = (
+    "The user's approximate location: a two-letter ISO 3166-1 alpha-2 country code, "
+    "or a country name."
+)
+_TIMEZONE_DESC = "The user's approximate location: an IANA time zone."
+
+
+def _user_location(**fields: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The request's user_location, or None when no field has a value."""
+    # Blank strings are dropped; other values go on to request validation.
+    kept = {
+        k: v for k, v in fields.items()
+        if v is not None and not (isinstance(v, str) and not v.strip())
+    }
+    return {"type": "approximate", **kept} if kept else None
+
+
 class _BroadSearchArgs(BaseModel):
     query: str = Field(
         description="One natural-language question, max 500 chars, pronouns resolved. "
@@ -49,6 +69,10 @@ class _BroadSearchArgs(BaseModel):
     )
     time_range: Optional[TimeRange] = Field(default=None, description=_TIME_RANGE_DESC)
     language: Optional[List[str]] = Field(default=None, description=_LANGUAGE_DESC)
+    city: Optional[str] = Field(default=None, description=_CITY_DESC)
+    region: Optional[str] = Field(default=None, description=_REGION_DESC)
+    country: Optional[str] = Field(default=None, description=_COUNTRY_DESC)
+    timezone: Optional[str] = Field(default=None, description=_TIMEZONE_DESC)
 
 
 class _NewsSearchArgs(BaseModel):
@@ -93,6 +117,10 @@ class _SearchPremierArgs(BaseModel):
     exclude_domains: Optional[List[str]] = Field(
         default=None, description="Drop results from these domains."
     )
+    city: Optional[str] = Field(default=None, description=_CITY_DESC)
+    region: Optional[str] = Field(default=None, description=_REGION_DESC)
+    country: Optional[str] = Field(default=None, description=_COUNTRY_DESC)
+    timezone: Optional[str] = Field(default=None, description=_TIMEZONE_DESC)
 
 
 class _PulseSearchArgs(BaseModel):
@@ -119,18 +147,10 @@ class _PlaceSearchArgs(BaseModel):
         description="Keep only places within this many metres of the point, 1 to 50000. "
         "Requires latitude and longitude.",
     )
-    city: Optional[str] = Field(
-        default=None, description="Approximate location when coordinates are unknown: city."
-    )
-    region: Optional[str] = Field(
-        default=None, description="Approximate location: state, province or region."
-    )
-    country: Optional[str] = Field(
-        default=None, description="Approximate location: country name or code."
-    )
-    timezone: Optional[str] = Field(
-        default=None, description='Approximate location: IANA timezone, e.g. "Asia/Tokyo".'
-    )
+    city: Optional[str] = Field(default=None, description=_CITY_DESC)
+    region: Optional[str] = Field(default=None, description=_REGION_DESC)
+    country: Optional[str] = Field(default=None, description=_COUNTRY_DESC)
+    timezone: Optional[str] = Field(default=None, description=_TIMEZONE_DESC)
 
 
 _MODEL_FACING: Dict[str, Tuple[str, Type[BaseModel]]] = {
@@ -265,6 +285,10 @@ class _ImageSearchArgs(BaseModel):
         max_length=10,
         description="Drop images whose source page is on these domains. At most 10.",
     )
+    city: Optional[str] = Field(default=None, description=_CITY_DESC)
+    region: Optional[str] = Field(default=None, description=_REGION_DESC)
+    country: Optional[str] = Field(default=None, description=_COUNTRY_DESC)
+    timezone: Optional[str] = Field(default=None, description=_TIMEZONE_DESC)
 
 
 class _DesignSearchArgs(BaseModel):
@@ -1079,6 +1103,10 @@ class OctenToolSpec(BaseToolSpec):
         exclude_text: Optional[List[str]] = None,
         safesearch: Optional[str] = None,
         format: Optional[str] = None,
+        city: Optional[str] = None,
+        region: Optional[str] = None,
+        country: Optional[str] = None,
+        timezone: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Search the live web for one focused lookup (one fact, page or document); for news use news_search, a company or person business_search, a site's URL pulse_search, a place place_search, a multi-part question broad_search.
 
@@ -1097,6 +1125,10 @@ class OctenToolSpec(BaseToolSpec):
             exclude_text: Text to exclude from results.
             safesearch: Safe search mode - "off" or "strict".
             format: Result format - "text" or "markdown".
+            city: The user's approximate location: free text city name.
+            region: The user's approximate location: free text region, such as a state or province.
+            country: The user's approximate location: a two-letter ISO 3166-1 alpha-2 country code, or a country name.
+            timezone: The user's approximate location: an IANA time zone.
         """
         if search_type is not None:
             warnings.warn(_SEARCH_TYPE_DEPRECATION, FutureWarning, stacklevel=2)
@@ -1113,6 +1145,9 @@ class OctenToolSpec(BaseToolSpec):
             safesearch=safesearch,
             format=format,
         )
+        location = _user_location(city=city, region=region, country=country, timezone=timezone)
+        if location is not None:
+            kwargs["user_location"] = location
         client = self._get_client()
         try:
             response = client.search.search(**kwargs)
@@ -1299,6 +1334,10 @@ class OctenToolSpec(BaseToolSpec):
         exclude_domains: Optional[List[str]] = None,
         time_range: Optional[TimeRange] = None,
         language: Optional[List[str]] = None,
+        city: Optional[str] = None,
+        region: Optional[str] = None,
+        country: Optional[str] = None,
+        timezone: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Broad Search: fan one question out into concurrent sub-queries.
 
@@ -1311,6 +1350,8 @@ class OctenToolSpec(BaseToolSpec):
             exclude_domains: Drop results from these domains.
             time_range: Relative time window.
             language: ISO 639-1 codes to filter by.
+            city, region, country, timezone: The user's approximate location,
+                sent in search_options.user_location.
 
         Returns:
             {"data", "request_id", "warning"?}, or {"error": ...} for errors
@@ -1326,6 +1367,7 @@ class OctenToolSpec(BaseToolSpec):
             exclude_domains=exclude_domains,
             time_range=time_range,
             language=language,
+            user_location=_user_location(city=city, region=region, country=country, timezone=timezone),
         )
 
     def news_search(
@@ -1450,16 +1492,6 @@ class OctenToolSpec(BaseToolSpec):
         """
         from octen import PlaceSearchRequest
 
-        location = {
-            key: value
-            for key, value in (
-                ("city", city),
-                ("region", region),
-                ("country", country),
-                ("timezone", timezone),
-            )
-            if value is not None and value != ""
-        }
         return self._vertical_search(
             "place_search",
             PlaceSearchRequest,
@@ -1467,7 +1499,7 @@ class OctenToolSpec(BaseToolSpec):
             latitude=latitude,
             longitude=longitude,
             radius=radius,
-            user_location={"type": "approximate", **location} if location else None,
+            user_location=_user_location(city=city, region=region, country=country, timezone=timezone),
         )
 
     def search_premier(
@@ -1475,6 +1507,10 @@ class OctenToolSpec(BaseToolSpec):
         query: str,
         include_domains: Optional[List[str]] = None,
         exclude_domains: Optional[List[str]] = None,
+        city: Optional[str] = None,
+        region: Optional[str] = None,
+        country: Optional[str] = None,
+        timezone: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Web Search Premier: web search with deeper retrieval and reranking.
 
@@ -1485,6 +1521,8 @@ class OctenToolSpec(BaseToolSpec):
             query: The question or search query, max 500 chars.
             include_domains: Only return results from these domains.
             exclude_domains: Drop results from these domains.
+            city, region, country, timezone: The user's approximate location,
+                sent as user_location.
 
         Returns:
             {"data", "request_id", "warning"?}, or {"error": ...} for errors
@@ -1498,6 +1536,7 @@ class OctenToolSpec(BaseToolSpec):
             query=query,
             include_domains=include_domains,
             exclude_domains=exclude_domains,
+            user_location=_user_location(city=city, region=region, country=country, timezone=timezone),
         )
 
     def extract(self, urls: List[str], query: Optional[str] = None) -> Dict[str, Any]:
@@ -1557,6 +1596,10 @@ class OctenToolSpec(BaseToolSpec):
         image_url: Optional[str] = None,
         include_domains: Optional[List[str]] = None,
         exclude_domains: Optional[List[str]] = None,
+        city: Optional[str] = None,
+        region: Optional[str] = None,
+        country: Optional[str] = None,
+        timezone: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Image Search: find images by a text query or a reference image URL.
 
@@ -1568,6 +1611,8 @@ class OctenToolSpec(BaseToolSpec):
             image_url: Public https URL, with a domain name, of a reference image.
             include_domains: Only images whose source page is on these domains.
             exclude_domains: Drop images whose source page is on these domains.
+            city, region, country, timezone: The user's approximate location,
+                sent as user_location.
 
         Returns:
             {"data": {"results": [...]}, "request_id", "warning"?}, or {"error": ...}
@@ -1579,6 +1624,10 @@ class OctenToolSpec(BaseToolSpec):
                 image_url=image_url,
                 include_domains=_materialized(include_domains, limit=11),
                 exclude_domains=_materialized(exclude_domains, limit=11),
+                city=city,
+                region=region,
+                country=country,
+                timezone=timezone,
             )
         except ValidationError as exc:
             return {"error": f"Invalid arguments: {_describe(exc)}"}
@@ -1609,6 +1658,9 @@ class OctenToolSpec(BaseToolSpec):
                 ("image_url", url),
                 ("include_domains", include_domains),
                 ("exclude_domains", exclude_domains),
+                ("user_location", _user_location(
+                    city=city, region=region, country=country, timezone=timezone
+                )),
             )
             if v is not None
         }
