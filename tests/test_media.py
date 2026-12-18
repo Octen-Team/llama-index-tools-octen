@@ -1405,3 +1405,19 @@ def test_image_url_other_400s_keep_the_fixed_message(
 
     assert "Try another image URL" in result["error"], result
     assert "https" not in result["error"] and "Param" not in result["error"], result
+
+
+@pytest.mark.parametrize("status", [413, 429, 503])
+def test_image_url_location_message_with_another_status_keeps_the_fixed_message(
+    octen_cls: MagicMock, status: int
+) -> None:
+    _sdk(octen_cls, "image_search").side_effect = OctenAPIError(
+        LOCATION_400, status_code=status, request_id="r"
+    )
+
+    try:
+        text = str(_spec().image_search(image_url=SIGNED_URL))
+    except OctenAPIError as exc:  # 429 is raised for the caller's retry logic
+        text = str(exc)
+
+    assert "Param" not in text and "user_location" not in text, text

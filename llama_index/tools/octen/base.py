@@ -456,7 +456,7 @@ def _image_url_error(exc: Exception, rejected: bool, message: Optional[str]) -> 
     if request_id:
         what += f", request_id {request_id}"
     upstream = getattr(exc, "message", None)
-    if isinstance(upstream, str) and _LOCATION_ERROR.fullmatch(upstream):
+    if status == 400 and isinstance(upstream, str) and _LOCATION_ERROR.fullmatch(upstream):
         return f"Image Search by image URL failed ({what}). {upstream}"
     if rejected:
         return f"Image Search rejected the image ({what}). {_IMAGE_REJECTED}"
