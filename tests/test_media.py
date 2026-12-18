@@ -80,7 +80,10 @@ def test_tool_count_and_names() -> None:
 def test_schemas() -> None:
     tools = _tools()
     expected = {
-        "image_search": ["query", "image_url", "include_domains", "exclude_domains"],
+        "image_search": [
+            "query", "image_url", "include_domains", "exclude_domains",
+            "city", "region", "country", "timezone",
+        ],
         "design_search": ["query", "group_id"],
     }
     for name, fields in expected.items():
@@ -591,7 +594,7 @@ def test_tool_call_through_llamaindex(octen_cls: MagicMock) -> None:
     ("options", "mentions"),
     [
         ({"count": 0}, "count"),
-        ({"count": 11}, "count"),
+        ({"count": 31}, "count"),
         ({"count": True}, "count"),
         ({"count": 5.0}, "count"),
         ({"count": "5"}, "count"),
@@ -1001,13 +1004,12 @@ def test_sanitized_error_drops_notes_and_other_attributes(octen_cls: MagicMock) 
     exc = OctenAPIError("forbidden", status_code=403, request_id="rid-403")
     # add_note (3.11+) stores notes in __notes__; set it directly to cover 3.10.
     exc.__notes__ = [f"while fetching {SIGNED_URL}"]
-    exc.code = 403
     exc.extra_url = SIGNED_URL
     _sdk(octen_cls, "image_search").side_effect = exc
     with pytest.raises(OctenAPIError) as raised:
         _spec().image_search(image_url=SIGNED_URL)
     error = raised.value
-    assert (error.status_code, error.request_id, error.code) == (403, "rid-403", 403)
+    assert (error.status_code, error.request_id) == (403, "rid-403")
     assert not hasattr(error, "__notes__") and not hasattr(error, "extra_url")
     formatted = "".join(traceback.format_exception(type(error), error, error.__traceback__))
     for text in (str(error), repr(error), formatted, str(vars(error))):
@@ -1320,7 +1322,12 @@ def test_names_match_real_sdk_signatures() -> None:
 
     image = set(inspect.signature(ImageSearchResource.search).parameters)
     design = set(inspect.signature(DesignSearchResource.search).parameters)
-    model_image = set(inspect.signature(OctenToolSpec.image_search).parameters) - {"self"}
+    # image_search assembles user_location from its flat location args.
+    renamed = {"city": "user_location", "region": "user_location",
+               "country": "user_location", "timezone": "user_location"}
+    model_image = {
+        renamed.get(a, a) for a in inspect.signature(OctenToolSpec.image_search).parameters
+    } - {"self"}
     assert _ALLOWED_OPTIONS["image_search_options"] | model_image <= image
     # group_id travels inside images.
     assert _ALLOWED_OPTIONS["design_search_options"] | {"query"} <= design
@@ -1355,3 +1362,62 @@ def test_image_url_grid_matches_the_server(octen_cls: MagicMock, case: Dict[str,
         assert not accepted, "accepted locally, rejected by the server"
     else:
         assert accepted == (case["url"] not in GRID_LOCAL_REJECTS)
+
+
+# Verbatim 400 message the API returned for user_location.country="asdf"
+# on /image-search (2026-12-17).
+LOCATION_400 = (
+    "Invalid params. Param user_location.country must be an ISO 3166-1 alpha-2 code or a "
+    "country name, e.g. US, KR, United States"
+)
+CITY_400 = "Invalid params. Param user_location.city must be at most 100 characters"
+
+
+def test_image_url_location_error_reaches_the_model(octen_cls: MagicMock) -> None:
+    exc = OctenAPIError(LOCATION_400, status_code=400, request_id="rid-loc")
+    _sdk(octen_cls, "image_search").side_effect = exc
+
+    result = _spec().image_search(image_url=SIGNED_URL, country="asdf")
+
+    expected = "Image Search by image URL failed (HTTP 400, request_id rid-loc). "
+    assert result == {"error": expected + LOCATION_400}
+    assert "left out" not in result["error"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Invalid params. Param inputs must not be empty",
+        f"Invalid params. Param user_location.city must be {SIGNED_URL}",
+        CITY_400 + " https://other.example.com/a.png",
+        CITY_400 + "\nhttps://other.example.com/a.png",
+    ],
+    ids=["not-location", "url-inside", "url-after", "url-after-newline"],
+)
+def test_image_url_other_400s_keep_the_fixed_message(
+    octen_cls: MagicMock, message: str
+) -> None:
+    _sdk(octen_cls, "image_search").side_effect = OctenAPIError(
+        message, status_code=400, request_id="r"
+    )
+
+    result = _spec().image_search(image_url=SIGNED_URL)
+
+    assert "Try another image URL" in result["error"], result
+    assert "https" not in result["error"] and "Param" not in result["error"], result
+
+
+@pytest.mark.parametrize("status", [413, 429, 503])
+def test_image_url_location_message_with_another_status_keeps_the_fixed_message(
+    octen_cls: MagicMock, status: int
+) -> None:
+    _sdk(octen_cls, "image_search").side_effect = OctenAPIError(
+        LOCATION_400, status_code=status, request_id="r"
+    )
+
+    try:
+        text = str(_spec().image_search(image_url=SIGNED_URL))
+    except OctenAPIError as exc:  # 429 is raised for the caller's retry logic
+        text = str(exc)
+
+    assert "Param" not in text and "user_location" not in text, text

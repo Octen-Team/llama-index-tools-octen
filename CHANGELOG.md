@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.2
+
+### Added
+
+- `city`, `region`, `country` and `timezone` (the approximate location of the user) on
+  `search`, `broad_search` (sent in `search_options`), `search_premier` and
+  `image_search`, as model arguments like the ones `place_search` already had. They are
+  sent as `user_location` with `type` set to `"approximate"`; blank values are left out,
+  and with none set nothing is sent.
+- On an `image_url` call, an HTTP 400 about the location now reaches the model with the API's
+  message instead of the advice to try another image.
+
+### Changed
+
+- Requires `octen>=0.16.4,<1`: `user_location` on these endpoints first shipped in
+  0.16.4. With it, `image_search_options["count"]` accepts up to 30 and queries up to
+  1000 characters pass the SDK's own check.
+  That range includes octen 0.15.0, which removed `places.max_reviews`: a
+  `place_search_options` with `{"places": {"max_reviews": ...}}` now raises `ValueError`
+  when the spec is built. Remove `max_reviews` from your configuration first.
+- Errors raised from an `image_url` call keep their class with octen 0.16.3 or later
+  (they fell back to `OctenError`).
+- `place_search` also leaves out whitespace-only location values.
+- The location argument descriptions now match the Octen SDKs.
+
 ## 0.4.1
 
 ### Added

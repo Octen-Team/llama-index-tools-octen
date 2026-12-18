@@ -354,3 +354,70 @@ def test_broad_search_result_type_is_inside_search_options() -> None:
     assert (method, endpoint) == ("POST", "/broad-search")
     assert body == {"query": "q", "search_options": {"count": 2, "result_type": "dynamic"}}
     assert "result_type" not in body
+
+
+# user_location: the expected bodies come from the API reference and the SDK's placement
+# (top level of /search, /search-premier and /image-search; search_options of
+# /broad-search), checked against production on 2026-12-17.
+LOCATION = {"city": "San Francisco", "region": "California", "country": "US"}
+SENT_LOCATION = {"type": "approximate", **LOCATION}
+TOP_LEVEL = [
+    ("search", "/search"),
+    ("search_premier", "/search-premier"),
+    ("image_search", "/image-search"),
+]
+
+
+def _body(function: str, args: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    _, endpoint, body, _ = _capture([(function, {}, args)], {})[function]
+    return endpoint, body
+
+
+@pytest.mark.parametrize(("function", "path"), TOP_LEVEL)
+def test_user_location_is_sent_at_the_top_level(function: str, path: str) -> None:
+    _, plain = _body(function, {})
+    endpoint, body = _body(function, LOCATION)
+    assert endpoint == path
+    assert body == {**plain, "user_location": SENT_LOCATION}
+
+
+def test_broad_search_sends_user_location_inside_search_options_only() -> None:
+    _, plain = _body("broad_search", {})
+    endpoint, body = _body("broad_search", LOCATION)
+    assert endpoint == "/broad-search"
+    options = {**plain.get("search_options", {}), "user_location": SENT_LOCATION}
+    assert body == {**plain, "search_options": options}
+    assert "user_location" not in body
+
+
+def test_image_search_by_url_sends_user_location_at_the_top_level() -> None:
+    spec = OctenToolSpec(api_key="k", verbose=False)
+    seen: List[Call] = []
+
+    def fake(self: Any, method: str, endpoint: str, timeout: Any = None,
+             json: Any = None, **kwargs: Any) -> Dict[str, Any]:
+        seen.append((method, endpoint, json, timeout))
+        return dict(CANNED)
+
+    with patch("octen.core.http_client.HTTPClient.request", fake):
+        spec.image_search(image_url="https://example.com/a.png", country="US")
+    assert seen[0][2]["user_location"] == {"type": "approximate", "country": "US"}
+
+
+EMPTY = [{"city": ""}, {"city": "  ", "region": None, "timezone": "\t"}]
+
+
+@pytest.mark.parametrize("function", ["search", "search_premier", "image_search",
+                                      "broad_search", "place_search"])
+@pytest.mark.parametrize("args", EMPTY)
+def test_blank_user_location_is_not_sent(function: str, args: Dict[str, Any]) -> None:
+    _, plain = _body(function, {})
+    _, body = _body(function, args)
+    assert body == plain
+
+
+@pytest.mark.parametrize("function", ["search", "search_premier", "image_search"])
+def test_blank_user_location_fields_are_dropped(function: str) -> None:
+    _, body = _body(function, {"city": "  ", "country": "US", "region": " Bavaria "})
+    # Blank fields are dropped; other values are sent as given.
+    assert body["user_location"] == {"type": "approximate", "country": "US", "region": " Bavaria "}
