@@ -419,5 +419,5 @@ def test_blank_user_location_is_not_sent(function: str, args: Dict[str, Any]) ->
 @pytest.mark.parametrize("function", ["search", "search_premier", "image_search"])
 def test_blank_user_location_fields_are_dropped(function: str) -> None:
     _, body = _body(function, {"city": "  ", "country": "US", "region": " Bavaria "})
-    # Blank fields are dropped; other values are sent as given (R1).
+    # Blank fields are dropped; other values are sent as given.
     assert body["user_location"] == {"type": "approximate", "country": "US", "region": " Bavaria "}
