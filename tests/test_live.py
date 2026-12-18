@@ -579,7 +579,7 @@ def test_live_image_search_violations_send_nothing(mocker: Any) -> None:
     with pytest.raises(TypeError, match="count"):
         tools["image_search"].call(query="cats", count=10)
     with pytest.raises(ValueError, match="image_search_options.*count"):
-        _spec(image_search_options={"count": 11})
+        _spec(image_search_options={"count": 31})
     spy.assert_not_called()
 
 
