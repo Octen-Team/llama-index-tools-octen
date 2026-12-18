@@ -462,6 +462,8 @@ def _sanitized(exc: Exception) -> Exception:
         clean.args = (message,)
         clean.message = message  # type: ignore[attr-defined]
         for name in _SAFE_ERROR_FIELDS:
+            if isinstance(getattr(type(exc), name, None), property):
+                continue  # derived, e.g. octen>=0.16.3 reads code from response_data
             value = getattr(exc, name, None)
             if value is None or isinstance(value, (bool, int, float, str)):
                 if hasattr(exc, name):

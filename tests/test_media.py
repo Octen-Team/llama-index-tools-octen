@@ -591,7 +591,7 @@ def test_tool_call_through_llamaindex(octen_cls: MagicMock) -> None:
     ("options", "mentions"),
     [
         ({"count": 0}, "count"),
-        ({"count": 11}, "count"),
+        ({"count": 31}, "count"),
         ({"count": True}, "count"),
         ({"count": 5.0}, "count"),
         ({"count": "5"}, "count"),
@@ -1001,13 +1001,12 @@ def test_sanitized_error_drops_notes_and_other_attributes(octen_cls: MagicMock) 
     exc = OctenAPIError("forbidden", status_code=403, request_id="rid-403")
     # add_note (3.11+) stores notes in __notes__; set it directly to cover 3.10.
     exc.__notes__ = [f"while fetching {SIGNED_URL}"]
-    exc.code = 403
     exc.extra_url = SIGNED_URL
     _sdk(octen_cls, "image_search").side_effect = exc
     with pytest.raises(OctenAPIError) as raised:
         _spec().image_search(image_url=SIGNED_URL)
     error = raised.value
-    assert (error.status_code, error.request_id, error.code) == (403, "rid-403", 403)
+    assert (error.status_code, error.request_id) == (403, "rid-403")
     assert not hasattr(error, "__notes__") and not hasattr(error, "extra_url")
     formatted = "".join(traceback.format_exception(type(error), error, error.__traceback__))
     for text in (str(error), repr(error), formatted, str(vars(error))):

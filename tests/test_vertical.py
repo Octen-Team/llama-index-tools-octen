@@ -441,7 +441,8 @@ def test_valid_time_ranges_accepted(octen_cls: MagicMock, function: str) -> None
 def test_query_too_long_returns_error_dict_without_call(
     octen_cls: MagicMock, function: str
 ) -> None:
-    result = getattr(_spec(), function)("x" * 501)
+    # Over the SDK request model limit (1000 since octen 0.16), so nothing is sent.
+    result = getattr(_spec(), function)("x" * 1001)
     assert set(result) == {"error"}
     assert "query" in result["error"]
     octen_cls.assert_not_called()

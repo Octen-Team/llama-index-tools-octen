@@ -33,7 +33,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "octen>=0.13.1,<1",
+    "octen>=0.16.4,<1",
     "llama-index-core>=0.13.0,<0.15",
 ]
 
