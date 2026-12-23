@@ -156,8 +156,8 @@ class _PlaceSearchArgs(BaseModel):
 _MODEL_FACING: Dict[str, Tuple[str, Type[BaseModel]]] = {
     "broad_search": (
         "Search the web across many angles in one call: expands one question into "
-        "several sub-queries, runs them concurrently and returns results grouped per "
-        "sub-query (not deduplicated; a URL may appear more than once). Use for "
+        "several sub-queries, runs them concurrently and returns results grouped by "
+        "sub-query and deduplicated across groups. Use for "
         "comparisons across many sources, literature or market surveys, open-ended "
         '"what are the options for X" questions, questions with 3+ independent parts, '
         "and multi-angle questions about recent events. Not for a single fact or page "
